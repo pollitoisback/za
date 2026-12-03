@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ZA — Zombie Apocalypse</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0d1419;color:#eef4f6;font:15px system-ui,Arial}main{max-width:980px;margin:auto;padding:12px}header,.hud,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1{font-size:21px;color:#a8e875;margin:2px 0}.hud{background:#1b2930;border:1px solid #40515a;border-radius:10px;padding:9px;margin:9px 0;font-weight:700}.hud span{white-space:nowrap}canvas{display:block;width:100%;height:auto;border:2px solid #53656e;border-radius:12px;background:#1a292b;touch-action:none}.actions{margin:9px 0}button{background:#a8e875;color:#13200e;border:0;border-radius:8px;padding:9px 13px;font-weight:800;cursor:pointer}button.secondary{background:#334750;color:#eef4f6;border:1px solid #637984}button:disabled{opacity:.5}#message{color:#d5e0e5;font-size:13px;min-height:20px}small{color:#bdcbd1;line-height:1.5}.overlay{position:fixed;inset:0;background:#071016eF;display:grid;place-items:center;padding:18px;z-index:5}.hidden{display:none!important}.panel{width:min(460px,100%);background:#1d2c34;border:1px solid #60727a;border-radius:16px;padding:22px;text-align:center;box-shadow:0 12px 50px #0009}.panel h2{color:#a8e875;margin-top:0}.panel p{line-height:1.5;color:#d9e3e7}.panel .row{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}.tag{display:inline-block;background:#31434b;border-radius:20px;padding:4px 9px;margin:3px;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>🧟 ZA — ZOMBIE APOCALYPSE</h1><span class="tag">Edición 50 niveles</span></header>
+<div class="hud">
+ <span id="level">Nivel 1/50</span><span id="map">🏙️ Ciudad</span><span id="coins">🪙 0</span><span id="health">❤️ 100</span><span id="weapon">🔫 Pistola</span>
+</div>
+<div class="actions">
+ <span id="message">Sobrevive y consigue llegar al nivel 50.</span>
+ <div><button id="save" class="secondary">Guardar</button> <button id="pause" class="secondary">Pausa</button></div>
+</div>
+<canvas id="game" width="900" height="560" aria-label="Juego Zombie Apocalypse"></canvas>
+<div class="actions">
+ <button id="shop" class="secondary">Tienda</button>
+ <button id="save2" class="secondary">Guardar partida</button>
+ <button id="load" class="secondary">Cargar partida</button>
+</div>
+<small>PC: usa WASD o las flechas. Móvil: mantén y arrastra el dedo hacia donde quieras moverte. El personaje dispara automáticamente al enemigo más cercano. Las zonas amarillas avisan antes de los rayos y meteoritos: ¡sal de ellas!</small>
+</main>
+<div id="overlay" class="overlay"><div class="panel"><h2>ZA — Zombie Apocalypse</h2><p>50 niveles, cuatro mapas que se alternan, cinco tipos de zombis especiales y un sistema de guardado para continuar más tarde.</p><div class="row"><button id="newGame">Nueva partida</button><button id="continue" class="secondary">Continuar</button></div><p id="saveInfo"></p></div></div>
+<div id="modal" class="overlay hidden"><div class="panel" id="modalPanel"></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
+const W=900,H=560, SAVE_KEY='za_save_v3';
+const maps=[
+ {name:'Ciudad destruida',icon:'🏙️',bg:'#202b30',grid:'#2e4145',detail:'#56635b'},
+ {name:'Bosque oscuro',icon:'🌲',bg:'#14291f',grid:'#254333',detail:'#426c42'},
+ {name:'Laboratorio secreto',icon:'🧪',bg:'#172936',grid:'#29495a',detail:'#49a7ad'},
+ {name:'Tierras baldías',icon:'☄️',bg:'#34251e',grid:'#4c3527',detail:'#9b6945'}
+];
+const player={x:450,y:280,r:14,speed:3.25,cool:0};
+const weaponDefs=[{name:'Pistola',damage:1,rate:34,cost:0},{name:'Escopeta',damage:2,rate:46,cost:70},{name:'Rifle',damage:2,rate:15,cost:155},{name:'Láser',damage:4,rate:24,cost:290}];
+let state={level:1,coins:0,hp:100,weapon:0,unlocked:[true,false,false,false],kills:0};
+let enemies=[],bullets=[],hazards=[],keys={},pointer=null,running=false,paused=false,frame=0,last=0,spawnTimer=0,hazardTimer=0,roundKills=0,goal=12,shopOpen=false;
+const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function mapIndex(){return Math.floor((state.level-1)/4)%4}
+function updateHud(){const m=maps[mapIndex()];$('level').textContent=`Nivel ${state.level}/50`;$('map').textContent=`${m.icon} ${m.name}`;$('coins').textContent=`🪙 ${state.coins}`;$('health').textContent=`❤️ ${Math.max(0,Math.ceil(state.hp))}`;$('weapon').textContent=`🔫 ${weaponDefs[state.weapon].name}`}
+function say(t){$('message').textContent=t}
+function saveGame(showMessage=true){const data={...state,player:{x:player.x,y:player.y}};try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));if(showMessage)say('Partida guardada en este dispositivo.')}catch(e){if(showMessage)say('No se pudo guardar en este navegador.');}}
+function readSave(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return null;const d=JSON.parse(raw);if(!d||!Number.isInteger(d.level)||d.level<1||d.level>50)return null;return d}catch(e){return null}}
+function loadGame(){const d=readSave();if(!d){say('No hay ninguna partida guardada.');return false}state={level:d.level,coins:Math.max(0,d.coins|0),hp:clamp(Number(d.hp)||100,1,100),weapon:clamp(d.weapon|0,0,3),unlocked:Array.isArray(d.unlocked)?d.unlocked.map(Boolean).slice(0,4):[true,false,false,false],kills:d.kills|0};state.unlocked[0]=true;if(!state.unlocked[state.weapon])state.weapon=0;player.x=clamp(d.player?.x??450,20,W-20);player.y=clamp(d.player?.y??280,20,H-20);beginLevel();say('Partida cargada. ¡A sobrevivir!');return true}
+function startNew(){state={level:1,coins:0,hp:100,weapon:0,unlocked:[true,false,false,false],kills:0};player.x=450;player.y=280;running=true;paused=false;$('overlay').classList.add('hidden');beginLevel();last=performance.now();updateHud();requestAnimationFrame(loop)}
+function continueGame(){if(loadGame()){running=true;paused=false;$('overlay').classList.add('hidden');last=performance.now();updateHud();requestAnimationFrame(loop)}else say('Todavía no tienes una partida guardada.')}
+function beginLevel(){goal=12+state.level*2;roundKills=0;spawnTimer=0;hazardTimer=0;enemies=[];bullets=[];hazards=[];say(`Nivel ${state.level}: derrota ${goal} zombis.`);updateHud()}
+function spawnEnemy(){
+ const edge=Math.floor(Math.random()*4),x=edge===0?0:edge===1?W:rand(0,W),y=edge===2?0:edge===3?H:rand(0,H);
+ const pool=['normal'];if(state.level>=2)pool.push('rapido');if(state.level>=4)pool.push('gigante');if(state.level>=6)pool.push('blindado');if(state.level>=8)pool.push('explosivo');if(state.level>=12)pool.push('mutante');
+ const type=pool[Math.floor(Math.random()*pool.length)],base=0.72+state.level*.023;
+ const specs={
+  normal:{r:13,hp:1,speed:base,color:'#78b94e',label:'Normal'},
+  rapido:{r:10,hp:1,speed:base*1.75,color:'#d4d85b',label:'Rápido'},
+  gigante:{r:21,hp:4+Math.floor(state.level/12),speed:base*.65,color:'#a77b54',label:'Gigante'},
+  explosivo:{r:14,hp:2,speed:base*1.1,color:'#d66a4d',label:'Explosivo'},
+  blindado:{r:16,hp:3+Math.floor(state.level/14),speed:base*.72,color:'#8b9ba8',label:'Blindado'},
+  mutante:{r:15,hp:2+Math.floor(state.level/15),speed:base*1.12,color:'#bd71c9',label:'Mutante'}
+ };
+ const s=specs[type];enemies.push({x,y,type,r:s.r,hp:s.hp,maxHp:s.hp,speed:s.speed,color:s.color,label:s.label,regen:0,explode:0});
+}
+function shoot(){if(player.cool>0||!enemies.length)return;let target=enemies.reduce((a,b)=>!a||Math.hypot(b.x-player.x,b.y-player.y)<Math.hypot(a.x-player.x,a.y-player.y)?b:a,null);let a=Math.atan2(target.y-player.y,target.x-player.x),wd=weaponDefs[state.weapon];let offsets=state.weapon===1?[-.16,0,.16]:[0];for(const off of offsets)bullets.push({x:player.x,y:player.y,vx:Math.cos(a+off)*9,vy:Math.sin(a+off)*9,life:65,damage:wd.damage});player.cool=wd.rate}
+function beginHazard(){hazardTimer=0;const type=Math.random()<.54?'RAYO':'METEORITOS',n=type==='RAYO'?1+Math.floor(state.level/13):2+Math.floor(state.level/15);for(let i=0;i<n;i++)hazards.push({x:rand(60,W-60),y:rand(60,H-60),t:0,r:type==='RAYO'?43:30,type,hit:false,done:false})}
+function hurt(amount){state.hp-=amount}
+function update(dt){
+ frame++;player.cool=Math.max(0,player.cool-dt);
+ let dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0),dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0);
+ if(pointer){dx=pointer.x-player.x;dy=pointer.y-player.y;let d=Math.hypot(dx,dy);if(d>4){dx/=d;dy/=d}else dx=dy=0}
+ let d=Math.hypot(dx,dy);if(d){player.x+=dx/d*player.speed;player.y+=dy/d*player.speed}player.x=clamp(player.x,16,W-16);player.y=clamp(player.y,16,H-16);
+ spawnTimer+=dt;if(spawnTimer>Math.max(22,76-state.level*.9)&&enemies.length<Math.min(28,6+Math.floor(state.level*.48))){spawnTimer=0;spawnEnemy()}
+ if(state.level>=3){hazardTimer+=dt;if(hazardTimer>Math.max(270,780-state.level*7))beginHazard()}
+ for(const h of hazards){h.t+=dt;if(h.t>108)h.done=true;if(h.t>50&&!h.hit){if(Math.hypot(player.x-h.x,player.y-h.y)<h.r+player.r+8)hurt(h.type==='RAYO'?19:23);h.hit=true}}
+ for(const z of enemies){
+  let a=Math.atan2(player.y-z.y,player.x-z.x),dist=Math.hypot(player.x-z.x,player.y-z.y);
+  z.x+=Math.cos(a)*z.speed;z.y+=Math.sin(a)*z.speed;
+  if(z.type==='mutante'){z.regen+=dt;if(z.regen>100&&z.hp<z.maxHp){z.hp+=1;z.regen=0}}
+  if(dist<z.r+player.r){
+   if(z.type==='explosivo'){z.explode+=dt;if(z.explode>24){if(dist<76)hurt(24);z.hp=0;z.exploded=true}}
+   else hurt((z.type==='gigante'?0.20:0.12)*dt);
+  }else if(z.type==='explosivo')z.explode=0;
+ }
+ for(const b of bullets){b.x+=b.vx;b.y+=b.vy;b.life--;for(const z of enemies){if(z.hp>0&&Math.hypot(z.x-b.x,z.y-b.y)<z.r+5){z.hp-=b.damage;b.life=0;if(z.hp<=0){roundKills++;state.kills++;if(Math.random()<.12)state.coins++;if(z.type==='explosivo'&&!z.exploded){for(const other of enemies)if(other!==z&&Math.hypot(other.x-z.x,other.y-z.y)<65)other.hp-=1; if(Math.hypot(player.x-z.x,player.y-z.y)<65)hurt(12)}}break}}}
+ enemies=enemies.filter(z=>z.hp>0);bullets=bullets.filter(b=>b.life>0&&b.x>-10&&b.x<W+10&&b.y>-10&&b.y<H+10);hazards=hazards.filter(h=>!h.done);
+ if(roundKills>=goal){state.coins+=3+Math.floor(state.level/18);state.level++;if(state.level>50){saveGame(false);finish('¡HAS COMPLETADO ZA!','Has sobrevivido a los 50 niveles. ¡Victoria!');return}if(state.level%5===0)state.coins+=2;beginLevel();saveGame(false)}
+ if(state.hp<=0){saveGame(false);finish('Fin de la partida',`Llegaste al nivel ${state.level}. Tu progreso quedó guardado.`);return}
+ if(enemies.length)shoot();updateHud()
+}
+function draw(){
+ const m=maps[mapIndex()];ctx.fillStyle=m.bg;ctx.fillRect(0,0,W,H);ctx.strokeStyle=m.grid;ctx.lineWidth=1;
+ for(let x=0;x<W;x+=42){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=42){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ // Siluetas ambientales según el mapa.
+ for(let i=0;i<15;i++){let x=(i*173+41)%W,y=(i*97+29)%H;ctx.globalAlpha=.35;ctx.fillStyle=m.detail;if(mapIndex()===1){ctx.beginPath();ctx.arc(x,y,10+(i%3)*3,0,Math.PI*2);ctx.fill()}else if(mapIndex()===2){ctx.strokeRect(x,y,26,26)}else{ctx.fillRect(x,y,24,16)}ctx.globalAlpha=1}
+ for(const h of hazards){ctx.beginPath();ctx.arc(h.x,h.y,h.r,0,Math.PI*2);ctx.fillStyle=h.t<50?'#ffd84d30':'#ff793d';ctx.fill();ctx.strokeStyle='#ffe06a';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 13px system-ui';ctx.fillText(h.type,h.x-35,h.y-h.r-9)}
+ for(const b of bullets){ctx.fillStyle='#ffe66d';ctx.beginPath();ctx.arc(b.x,b.y,4,0,Math.PI*2);ctx.fill()}
+ for(const z of enemies){ctx.fillStyle=z.color;ctx.beginPath();ctx.arc(z.x,z.y,z.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#172027';ctx.lineWidth=z.type==='blindado'?5:2;ctx.stroke();if(z.type==='explosivo'){ctx.fillStyle='#ffe2a5';ctx.fillRect(z.x-4,z.y-4,8,8)}if(z.type==='mutante'){ctx.fillStyle='#fff';ctx.fillRect(z.x-3,z.y-3,6,6)}if(z.hp<z.maxHp){ctx.fillStyle='#311';ctx.fillRect(z.x-z.r,z.y-z.r-8,z.r*2,4);ctx.fillStyle='#8de36a';ctx.fillRect(z.x-z.r,z.y-z.r-8,z.r*2*(z.hp/z.maxHp),4)}}
+ ctx.fillStyle='#62caff';ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+}
+function loop(t){if(!running)return;let dt=Math.min(2,(t-last)/16.67);last=t;if(!paused){update(dt);draw()}requestAnimationFrame(loop)}
+function finish(title,txt){running=false;paused=false;$('overlay').classList.remove('hidden');$('overlay').innerHTML=`<div class="panel"><h2>${title}</h2><p>${txt}</p><div class="row"><button id="retry">Nueva partida</button><button id="back" class="secondary">Menú</button></div></div>`;$('retry').onclick=startNew;$('back').onclick=showMenu}
+function showMenu(){$('overlay').classList.remove('hidden');$('overlay').innerHTML=`<div class="panel"><h2>ZA — Zombie Apocalypse</h2><p>50 niveles, cuatro mapas, cinco zombis especiales y guardado local.</p><div class="row"><button id="newGame">Nueva partida</button><button id="continue" class="secondary">Continuar</button></div><p id="saveInfo"></p></div>`;$('newGame').onclick=startNew;$('continue').onclick=continueGame;const d=readSave();$('saveInfo').textContent=d?`Partida guardada: nivel ${d.level}, ${d.coins} monedas.`:'Todavía no hay una partida guardada.'}
+function openShop(){if(!running||paused)return;paused=true;let items=weaponDefs.map((w,i)=>`<p><b>${w.name}</b> — ${w.cost===0?'Gratis':w.cost+' monedas'} ${state.unlocked[i]?(state.weapon===i?'(equipada)':'(desbloqueada)'):`<button data-buy="${i}">Comprar</button>`}</p>`).join('');$('modalPanel').innerHTML=`<h2>Tienda</h2><p>Monedas: 🪙 ${state.coins}</p>${items}<p><button id="closeShop">Volver al juego</button></p>`;$('modal').classList.remove('hidden');$('modalPanel').querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{let i=Number(b.dataset.buy),w=weaponDefs[i];if(state.coins>=w.cost){state.coins-=w.cost;state.unlocked[i]=true;state.weapon=i;updateHud();saveGame(false);openShop()}else say('No tienes suficientes monedas.')});$('closeShop').onclick=()=>{$('modal').classList.add('hidden');paused=false;last=performance.now()}}
+$('newGame').onclick=startNew;$('continue').onclick=continueGame;$('save').onclick=()=>saveGame();$('save2').onclick=()=>saveGame();$('load').onclick=()=>{if(!running){continueGame()}else{if(loadGame())say('Partida cargada.')}};$('pause').onclick=()=>{if(!running)return;paused=!paused;$('pause').textContent=paused?'Seguir':'Pausa';say(paused?'Juego pausado':`Nivel ${state.level}`);if(!paused)last=performance.now()};$('shop').onclick=openShop;
+addEventListener('keydown',e=>{keys[e.key]=true;if(e.key.startsWith('Arrow'))e.preventDefault()});addEventListener('keyup',e=>keys[e.key]=false);
+function point(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+canvas.addEventListener('pointerdown',e=>{pointer=point(e);canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(pointer)pointer=point(e)});canvas.addEventListener('pointerup',()=>pointer=null);canvas.addEventListener('pointercancel',()=>pointer=null);
+updateHud();draw();showMenu();
+})();
+</script></body></html>
