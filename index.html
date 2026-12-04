@@ -137,7 +137,7 @@ function makeWorld(){
 }
 function makePlayer(){
  player=new THREE.Group();
- const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.85,4,8),new THREE.MeshStandardMaterial({color:selected==='Eric'?0x397bb5:0x2d9b69}));body.position.y=.95;body.castShadow=true;player.add(body);playerBody=body;
+ const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.48,1.25,8,),new THREE.MeshStandardMaterial({color:selected==='Eric'?0x397bb5:0x2d9b69}));body.position.y=.95;body.castShadow=true;player.add(body);playerBody=body;
  const head=new THREE.Mesh(new THREE.SphereGeometry(.34,12,10),new THREE.MeshStandardMaterial({color:0xe1b895}));head.position.y=1.75;head.castShadow=true;player.add(head);
  const gun=new THREE.Mesh(new THREE.BoxGeometry(.18,.18,.85),new THREE.MeshStandardMaterial({color:0x252a30,metalness:.5}));gun.position.set(.35,1.15,-.55);player.add(gun);
  player.position.set(0,0,0);scene.add(player);
