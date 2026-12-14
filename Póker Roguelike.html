@@ -1,0 +1,158 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Póker Roguelike</title>
+<meta name="claude:search" content="Juego de póker roguelike en español inspirado en Balatro. Juegas manos de póker que puntúan fichas por multiplicador, compras comodines y planetas en la tienda, eliges entre 7 barajas y superas ciegas y jefes a lo largo de 8 antes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#0f3d2e;--pn:#0b2c21;--tx:#f3efe0;--ac:#e8b84a;--rd:#d8433a;--bl:#3b82c4;box-sizing:border-box;padding:env(safe-area-inset-top,0) 10px env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+#app{max-width:900px;margin:0 auto;padding:10px 0 30px}
+h1{text-align:center;margin:20px 0 4px;letter-spacing:2px}h1 small{display:block;font-size:14px;color:var(--ac);letter-spacing:0}
+button{background:var(--ac);color:#241a00;border:0;border-radius:8px;padding:10px 16px;font-weight:700;font-size:15px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}button.b{background:var(--bl);color:#fff}button.r{background:var(--rd);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}
+.dk{display:flex;flex-direction:column;gap:6px;text-align:left;background:var(--pn);color:var(--tx);border:2px solid #1d6b50;min-height:90px}
+.dk:hover{border-color:var(--ac)}small{opacity:.85;font-weight:400;font-size:12px}
+.top{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;background:var(--pn);padding:10px;border-radius:10px;text-align:center;font-size:13px}
+.big{font-size:22px;color:var(--ac)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;min-height:20px}
+.jk{background:#2a1f4a;border:2px solid #7c5cd6;border-radius:8px;padding:6px;width:128px;font-size:12px;display:flex;flex-direction:column;gap:3px}
+.jk b{color:#ffd86b}.jk button{padding:4px;font-size:11px}
+.res{background:var(--pn);border-radius:10px;padding:12px;text-align:center;min-height:56px;margin:8px 0}
+.hand{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin:18px 0 8px;min-height:100px}
+.card{width:58px;height:84px;background:#f4efe1;color:#14120e;border-radius:7px;position:relative;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:20px;box-shadow:0 2px 4px #0006;transition:transform .12s;user-select:none}
+.card i{font-style:normal;font-size:26px}.card.r{color:#c2261c}.card.s{transform:translateY(-16px);outline:3px solid var(--ac)}
+.card.d{opacity:.35}.card em{position:absolute;bottom:2px;right:3px;font-size:9px;color:#1c7a3d;font-style:normal}
+.btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0}
+.shop{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.it{background:var(--pn);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.msg{background:var(--pn);border-left:4px solid var(--ac);padding:10px;border-radius:6px;margin:8px 0}
+table{width:100%;font-size:12px;border-collapse:collapse}td,th{padding:3px 6px;text-align:left}
+details{background:var(--pn);border-radius:8px;padding:8px;margin-top:10px}
+</style></head><body><div id="app"></div><script>
+const S=['♠','♥','♦','♣'],R=[2,3,4,5,6,7,8,9,10,11,12,13,14],RN={11:'J',12:'Q',13:'K',14:'A'};
+const rn=r=>RN[r]||r,cv=c=>c.r==14?11:c.r>10?10:c.r,face=c=>c.r>10&&c.r<14,red=c=>c.s=='♥'||c.s=='♦';
+const HT=['Carta alta','Pareja','Doble pareja','Trío','Escalera','Color','Full','Póker','Escalera de color'];
+const BS=[[5,1],[10,2],[20,2],[30,3],[30,4],[35,4],[40,4],[60,7],[100,8]],IN=[[10,1],[15,1],[20,1],[20,2],[30,3],[15,2],[25,2],[30,3],[40,4]];
+const AB=[300,800,2000,5000,11000,20000,35000,50000],base=a=>a<=8?AB[a-1]:AB[7]*3**(a-8);
+const rnd=n=>Math.floor(Math.random()*n),pick=a=>a[rnd(a.length)],shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+const DK=[{n:'Roja',d:'+1 descarte por ronda',ds:1},{n:'Azul',d:'+1 mano por ronda',h:1},{n:'Amarilla',d:'Empiezas con +$10',m:10},{n:'Negra',d:'+1 casilla de comodín, −1 mano',js:1,h:-1},{n:'Abandonada',d:'Sin J, Q ni K (40 cartas)',nf:1},{n:'Ajedrez',d:'Solo ♠ y ♥, 26 cartas de cada palo',ch:1},{n:'Pintada',d:'+2 cartas en mano, −1 casilla de comodín',hs:2,js:-1}];
+const BO=[{n:'El Muro',d:'Objetivo ×2 extra',x:2},{n:'La Aguja',d:'Solo 1 mano',h1:1},{n:'El Garrote',d:'Los ♣ no puntúan',sd:'♣'},{n:'La Cabeza',d:'Los ♥ no puntúan',sd:'♥'},{n:'La Hoja',d:'Los ♠ no puntúan',sd:'♠'},{n:'La Ventana',d:'Los ♦ no puntúan',sd:'♦'},{n:'La Hierba',d:'−1 descarte',dm:1}];
+const su=(n,s,x)=>({n,d:`Cada ${s} que puntúa: +3 Mult`,c:5,k:c=>c.s==s?{m:3}:0});
+const hc=(n,w,k,v,key,val)=>({n,d:`${val>=50?'+'+val+' fichas':'+'+val+' Mult'} si la mano contiene ${w}`,c:val>=50?4:3,h:s=>s.has[k]?{[key]:val}:0});
+const xh=(n,w,k,x)=>({n,d:`×${x} Mult si la mano contiene ${w}`,c:8,h:s=>s.has[k]?{x}:0});
+const JK=[
+{n:'Joker',d:'+4 Mult',c:2,h:()=>({m:4})},{n:'Gros Michel',d:'+15 Mult',c:5,h:()=>({m:15})},{n:'Cavendish',d:'×3 Mult',c:8,h:()=>({x:3})},
+su('Joker Ávido','♦'),su('Joker Lujurioso','♥'),su('Joker Iracundo','♠'),su('Joker Glotón','♣'),
+hc('Jolly','una Pareja','p',0,'m',8),hc('Zany','un Trío','t3',0,'m',12),hc('Mad','Doble pareja','tp',0,'m',10),hc('Crazy','una Escalera','s',0,'m',12),hc('Droll','un Color','f',0,'m',10),
+hc('Astuto','una Pareja','p',0,'c',50),hc('Sagaz','un Trío','t3',0,'c',100),hc('Listo','Doble pareja','tp',0,'c',80),hc('Pícaro','una Escalera','s',0,'c',100),hc('Artero','un Color','f',0,'c',80),
+xh('Dúo','una Pareja','p',2),xh('Trío','un Trío','t3',3),xh('Familia','un Póker','q',4),xh('Orden','una Escalera','s',3),xh('Tribu','un Color','f',2),
+{n:'Medio Joker',d:'+20 Mult si juegas 3 cartas o menos',c:5,h:s=>s.pl.length<=3?{m:20}:0},
+{n:'Banner',d:'+30 fichas por cada descarte restante',c:5,h:()=>({c:30*G.dl})},
+{n:'Cumbre Mística',d:'+15 Mult con 0 descartes',c:5,h:()=>G.dl==0?{m:15}:0},
+{n:'Fibonacci',d:'A,2,3,5,8 puntuando: +8 Mult',c:8,k:c=>[14,2,3,5,8].includes(c.r)?{m:8}:0},
+{n:'Even Steven',d:'Cartas pares (2-10): +4 Mult',c:4,k:c=>c.r<=10&&c.r%2==0?{m:4}:0},
+{n:'Odd Todd',d:'Cartas impares (A,3,5,7,9): +31 fichas',c:4,k:c=>[14,3,5,7,9].includes(c.r)?{c:31}:0},
+{n:'Erudito',d:'Ases: +20 fichas y +4 Mult',c:4,k:c=>c.r==14?{c:20,m:4}:0},
+{n:'Fotografía',d:'Primera figura que puntúa: ×2 Mult',c:5,k:(c,s)=>face(c)&&s.sc.find(face)==c?{x:2}:0},
+{n:'Triboulet',d:'Reyes y Reinas puntuando: ×2 Mult',c:10,k:c=>c.r==12||c.r==13?{x:2}:0},
+{n:'Barón',d:'Cada Rey en mano: ×1.5 Mult',c:8,kh:c=>c.r==13?{x:1.5}:0},
+{n:'Tirar a la Luna',d:'Cada Reina en mano: +13 Mult',c:5,kh:c=>c.r==12?{m:13}:0},
+{n:'Supernova',d:'+Mult = veces jugada esa mano en la partida',c:5,h:s=>({m:G.pc[s.t]})},
+{n:'Helado',d:'+100 fichas, −5 por mano jugada',c:5,v:100,h:(s,j)=>({c:j.v}),u:(s,j)=>{j.v=Math.max(0,j.v-5)}},
+{n:'Autobús',d:'+1 Mult por mano seguida sin figuras',c:6,v:0,h:(s,j)=>({m:j.v}),u:(s,j)=>{s.sc.some(face)?j.v=0:j.v++}},
+{n:'Joker Verde',d:'+1 Mult por mano jugada, −1 por descarte',c:4,v:0,h:(s,j)=>({m:j.v}),u:(s,j)=>{j.v++},dc:j=>{j.v=Math.max(0,j.v-1)}},
+{n:'Abstracto',d:'+3 Mult por cada comodín',c:4,h:()=>({m:3*G.j.length})},
+{n:'Toro',d:'+2 fichas por cada $ que tengas',c:6,h:()=>({c:2*G.$})},
+{n:'Bootstraps',d:'+2 Mult por cada $5 que tengas',c:7,h:()=>({m:2*Math.floor(G.$/5)})},
+{n:'Acróbata',d:'×3 Mult en la última mano',c:6,h:s=>s.hl==1?{x:3}:0},
+{n:'Senderista',d:'Cartas puntuando ganan +5 fichas permanentes',c:5,k:c=>{c.b=(c.b||0)+5;return{c:5}}},
+{n:'Joker Dorado',d:'+$4 al final de cada ronda',c:6,e:()=>4},
+{n:'Malabarista',d:'+1 carta en mano',c:4,hs:1},{n:'Borracho',d:'+1 descarte por ronda',c:4,ds:1},{n:'Trovador',d:'+2 cartas en mano, −1 mano',c:6,hs:2,hn:-1}];
+let G=null;const $e=document.getElementById('app'),sum=k=>G.j.reduce((a,j)=>a+(j[k]||0),0);
+function ev(cs){const cnt={};cs.forEach(c=>cnt[c.r]=(cnt[c.r]||0)+1);const g=Object.values(cnt).sort((a,b)=>b-a),n=cs.length;
+const fl=n==5&&cs.every(c=>c.s==cs[0].s),rs=[...new Set(cs.map(c=>c.r))].sort((a,b)=>a-b),st=n==5&&rs.length==5&&(rs[4]-rs[0]==4||rs.join()=='2,3,4,5,14');
+let t=0;if(g[0]==4)t=7;else if(g[0]==3&&g[1]==2)t=6;else if(g[0]==3)t=3;else if(g[0]==2&&g[1]==2)t=2;else if(g[0]==2)t=1;
+if(fl&&st)t=8;else if(fl&&t<5)t=5;else if(st&&t<4)t=4;
+const sc=[4,5,6,8].includes(t)?cs:t==0?[cs.reduce((a,b)=>b.r>a.r?b:a)]:cs.filter(c=>cnt[c.r]>=2);
+return{t,sc,has:{p:g[0]>=2,tp:g[0]>=2&&g[1]>=2,t3:g[0]>=3,q:g[0]>=4,s:st,f:fl}}}
+function mk(D){const o=[];(D.ch?['♠','♥','♠','♥']:S).forEach(s=>R.forEach(r=>{if(!(D.nf&&r>10&&r<14))o.push({r,s})}));return o}
+function start(i){const D=DK[i];G={D,ante:1,$:4+(D.m||0),j:[],lv:Array(9).fill(1),pc:Array(9).fill(0),bi:0,boss:pick(BO),deck:mk(D),so:'r',won:0,ph:'play'};begin()}
+function begin(){const D=G.D,bo=G.bi==2?G.boss:null;G.bo=bo;G.tg=Math.floor(base(G.ante)*[1,1.5,2][G.bi]*(bo&&bo.x||1));G.sc=0;
+G.hl=bo&&bo.h1?1:Math.max(1,4+(D.h||0)+sum('hn'));G.dl=Math.max(0,3+(D.ds||0)+sum('ds')-(bo&&bo.dm||0));G.hs=8+(D.hs||0)+sum('hs');
+G.pile=shuf(G.deck);G.hand=[];G.sel=[];G.last='Selecciona hasta 5 cartas y juega una mano.';G.ph='play';draw();render()}
+function draw(){while(G.hand.length<G.hs&&G.pile.length)G.hand.push(G.pile.pop());G.hand.sort(G.so=='r'?(a,b)=>b.r-a.r:(a,b)=>S.indexOf(a.s)-S.indexOf(b.s)||b.r-a.r);G.sel=[]}
+function tg(i){const k=G.sel.indexOf(i);if(k>=0)G.sel.splice(k,1);else if(G.sel.length<5)G.sel.push(i);render()}
+function srt(){G.so=G.so=='r'?'s':'r';draw();render()}
+function calc(pl,e){const t=e.t,l=G.lv[t]-1;let c=BS[t][0]+IN[t][0]*l,m=BS[t][1]+IN[t][1]*l;
+const held=G.hand.filter((_,i)=>!G.sel.includes(i)),st={t,sc:e.sc,has:e.has,pl,held,hl:G.hl};
+const ap=r=>{if(!r)return;c+=r.c||0;m+=r.m||0;if(r.x)m*=r.x},db=x=>G.bo&&G.bo.sd==x.s;
+e.sc.forEach(x=>{if(db(x))return;c+=cv(x)+(x.b||0);G.j.forEach(j=>j.k&&ap(j.k(x,st,j)))});
+held.forEach(x=>{if(!db(x))G.j.forEach(j=>j.kh&&ap(j.kh(x,st,j)))});
+G.j.forEach(j=>j.h&&ap(j.h(st,j)));G.j.forEach(j=>j.u&&j.u(st,j));return{c,m,t:Math.floor(c*m)}}
+function play(){if(!G.sel.length)return;const pl=G.sel.map(i=>G.hand[i]),e=ev(pl);G.pc[e.t]++;const r=calc(pl,e);G.hl--;G.sc+=r.t;
+G.last=`<b>${HT[e.t]}</b> Nv.${G.lv[e.t]} · <span style="color:#6cb8ff">${Math.round(r.c)}</span> × <span style="color:#ff7b72">${Math.round(r.m*10)/10}</span> = <b class=big>+${r.t}</b>`;
+G.hand=G.hand.filter((_,i)=>!G.sel.includes(i));draw();
+if(G.sc>=G.tg)return win();if(G.hl<=0||!G.hand.length){G.ph='over';}render()}
+function disc(){if(!G.sel.length||G.dl<=0)return;G.dl--;G.hand=G.hand.filter((_,i)=>!G.sel.includes(i));G.j.forEach(j=>j.dc&&j.dc(j));draw();render()}
+function win(){const rw=[3,4,5][G.bi],ih=G.hl,it=Math.min(5,Math.floor(G.$/5)),ej=G.j.reduce((a,j)=>a+(j.e?j.e():0),0);G.$+=rw+ih+it+ej;
+G.msg=`¡Ciega superada! Recompensa $${rw} + $${ih} por manos sobrantes + $${it} de intereses${ej?' + $'+ej+' de comodines':''}.`;
+if(G.bi==2&&G.ante==8&&!G.won){G.won=1;G.msg='🏆 ¡HAS GANADO! Superaste el antes 8. Puedes seguir en modo infinito. '+G.msg}
+G.sj=shuf(JK.filter(j=>!G.j.some(o=>o.n==j.n))).slice(0,3);G.sp=[rnd(9),rnd(9)];G.rr=5;G.ph='shop';render()}
+function nxt(){G.bi++;if(G.bi>2){G.bi=0;G.ante++;G.boss=pick(BO)}begin()}
+function buyJ(i){const j=G.sj[i];if(G.$<j.c||G.j.length>=5+(G.D.js||0))return;G.$-=j.c;G.j.push(Object.assign({},j));G.sj[i]=null;render()}
+function buyP(i){if(G.$<3)return;G.$-=3;G.lv[G.sp[i]]++;G.sp[i]=null;render()}
+function buyC(){if(G.$<2)return;G.$-=2;const c={r:pick(R),s:pick(S)};G.deck.push(c);G.msg=`Añadiste ${rn(c.r)}${c.s} a tu baraja.`;render()}
+function rr(){if(G.$<G.rr)return;G.$-=G.rr;G.rr++;G.sj=shuf(JK.filter(j=>!G.j.some(o=>o.n==j.n))).slice(0,3);render()}
+function sell(i){G.$+=G.j[i].c>>1;G.j.splice(i,1);render()}
+const jh=(j,i,s)=>`<div class=jk><b>${j.n}</b><span>${j.d}</span>${j.v!==undefined?`<small>Actual: ${j.v}</small>`:''}${s?`<button class=r onclick=sell(${i})>Vender $${j.c>>1}</button>`:''}</div>`;
+const tbl=()=>`<details><summary>Niveles de mano</summary><table><tr><th>Mano</th><th>Nv</th><th>Fichas×Mult</th><th>Jugadas</th></tr>${HT.map((h,t)=>{const l=G.lv[t]-1;return`<tr><td>${h}</td><td>${l+1}</td><td>${BS[t][0]+IN[t][0]*l}×${BS[t][1]+IN[t][1]*l}</td><td>${G.pc[t]}</td></tr>`}).join('')}</table></details>`;
+function render(){if(!G){$e.innerHTML=`<h1>♠ ♥ PÓKER ROGUELIKE ♦ ♣<small>Inspirado en Balatro</small></h1><p style="text-align:center">Elige tu baraja. Supera 8 antes (ciega pequeña, grande y jefe). Cada mano: fichas × multiplicador.</p><div class=grid>${DK.map((d,i)=>`<button class=dk onclick=start(${i})><b>Baraja ${d.n}</b><small>${d.d}</small></button>`).join('')}</div>`;return}
+const bn=['Ciega pequeña','Ciega grande',G.boss.n][G.bi],slots=5+(G.D.js||0);
+const top=`<div class=top><div><b>${bn}</b><br><small>Antes ${G.ante}${G.bi==2?' · '+G.boss.d:''}</small></div><div>Objetivo<br><b class=big>${G.tg}</b></div><div>Puntos<br><b class=big>${G.sc}</b></div><div>Manos <b>${G.hl}</b> · Desc. <b>${G.dl}</b><br>💰 $${G.$}</div></div>`;
+const jr=`<div class=row>${G.j.map((j,i)=>jh(j,i,G.ph=='shop')).join('')||'<small>Sin comodines</small>'}</div><small>Comodines ${G.j.length}/${slots}</small>`;
+if(G.ph=='over'){$e.innerHTML=top+`<div class=msg>💀 Derrota en el antes ${G.ante}. Te quedaste a ${G.tg-G.sc} puntos.</div><div class=btns><button onclick="G=null;render()">Nueva partida</button></div>`;return}
+if(G.ph=='shop'){const sj=G.sj.map((j,i)=>j?`<div class=it>${jh(j,i,0).replace('class=jk','style="display:flex;flex-direction:column;gap:3px"')}<button ${G.$<j.c||G.j.length>=slots?'disabled':''} onclick=buyJ(${i})>Comprar $${j.c}</button></div>`:'').join(''),
+sp=G.sp.map((t,i)=>t==null?'':`<div class=it><b>Planeta: ${HT[t]}</b><span>Sube a Nv.${G.lv[t]+1}</span><button class=b ${G.$<3?'disabled':''} onclick=buyP(${i})>Comprar $3</button></div>`).join('');
+$e.innerHTML=top+`<div class=msg>${G.msg||''}${G.bi==2&&G.ante==8?'':''}</div><h3>Tienda</h3><div class=shop>${sj}${sp}<div class=it><b>Carta aleatoria</b><span>Se añade a tu baraja</span><button class=b ${G.$<2?'disabled':''} onclick=buyC()>Comprar $2</button></div></div><div class=btns><button class=b ${G.$<G.rr?'disabled':''} onclick=rr()>Reroll comodines $${G.rr}</button><button onclick=nxt()>Siguiente ciega ➜</button></div><h3>Tus comodines</h3>${jr}${tbl()}`;return}
+const cards=G.hand.map((c,i)=>`<div class="card ${red(c)?'r':''} ${G.sel.includes(i)?'s':''} ${G.bo&&G.bo.sd==c.s?'d':''}" onclick=tg(${i})><span>${rn(c.r)}</span><i>${c.s}</i>${c.b?`<em>+${c.b}</em>`:''}</div>`).join('');
+let pv='';if(G.sel.length){const cs=G.sel.map(i=>G.hand[i]),e=ev(cs),l=G.lv[e.t]-1;pv=`<small>${HT[e.t]} Nv.${l+1} · base ${BS[e.t][0]+IN[e.t][0]*l} × ${BS[e.t][1]+IN[e.t][1]*l}</small><br>`}
+$e.innerHTML=top+jr+`<div class=res>${pv}${G.last}</div><div class=hand>${cards}</div><div class=btns><button onclick=play() ${G.sel.length?'':'disabled'}>Jugar mano</button><button class=r onclick=disc() ${G.sel.length&&G.dl>0?'':'disabled'}>Descartar</button><button class=b onclick=srt()>Orden: ${G.so=='r'?'valor':'palo'}</button></div><small>Baraja ${G.D.n} · quedan ${G.pile.length} cartas</small>${tbl()}`}
+render();
+</script><script>
+let P={u:{},w:{},tw:0,best:0,nick:'',cw:58,fr:[]},M='menu',GL=0,RS=0,PL=[],DB=null,UID=null;
+try{Object.assign(P,JSON.parse(localStorage.getItem('prp')||'{}'))}catch(e){}
+P.u[0]=P.u[1]=1;
+const save=()=>{try{localStorage.setItem('prp',JSON.stringify(P))}catch(e){}},esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),go=m=>{M=m;if(m=='fr')push();render()};
+document.head.insertAdjacentHTML('beforeend','<style>.card{width:var(--cw,58px);height:auto;aspect-ratio:58/84}.lock{opacity:.5;background:var(--pn);display:flex;flex-direction:column;gap:6px}input,select{background:#0b2c21;color:var(--tx);border:2px solid #1d6b50;border-radius:6px;padding:8px;font-size:15px}.mb{display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto}</style>');
+document.documentElement.style.setProperty('--cw',P.cw+'px');
+function toast(m){const t=document.createElement('div');t.textContent=m;t.style.cssText='position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:8px;z-index:9;max-width:90vw';document.body.appendChild(t);setTimeout(()=>t.remove(),3200)}
+const RQ=['','','Gana una partida con la baraja Roja','Gana con la Roja y con la Azul','Gana una partida con Color a nivel 15','Gana una partida con la baraja Abandonada','Haz 500.000 puntos o más en una sola mano'];
+function unlock(i){if(P.u[i])return;P.u[i]=1;save();toast('🔓 ¡Baraja '+DK[i].n+' desbloqueada!')}
+const TG=[{n:'Dinero',i:'💰',f:()=>{G.$+=8}},{n:'Comodín gratis',i:'🃏',f:()=>{const o=JK.filter(j=>!G.j.some(x=>x.n==j.n));if(G.j.length<5+(G.D.js||0)&&o.length)G.j.push(Object.assign({},pick(o)));else G.$+=5}},{n:'Planeta doble',i:'🪐',f:()=>{G.lv[rnd(9)]+=2}},{n:'Tarot gratis',i:'🔮',f:()=>{if(G.cs.length<2)G.cs.push(pick(TR));else G.$+=4}}];
+const su2=(n,s)=>({n,d:'Hasta 3 cartas elegidas pasan a '+s,s:3,f:c=>c.forEach(x=>x.s=s)});
+const TR=[{n:'La Fuerza',d:'+1 de valor a hasta 2 cartas elegidas',s:2,f:c=>c.forEach(x=>x.r=Math.min(14,x.r+1))},{n:'El Colgado',d:'Destruye hasta 2 cartas elegidas',s:2,f:c=>{G.deck=G.deck.filter(x=>!c.includes(x));G.hand=G.hand.filter(x=>!c.includes(x))}},su2('La Estrella','♦'),su2('La Luna','♣'),su2('El Sol','♥'),su2('El Mundo','♠'),{n:'La Emperatriz',d:'+20 fichas permanentes a hasta 2 cartas',s:2,f:c=>c.forEach(x=>x.b=(x.b||0)+20)},{n:'La Sacerdotisa',d:'Sube 2 manos al azar un nivel',f:()=>{G.lv[rnd(9)]++;G.lv[rnd(9)]++}},{n:'El Ermitaño',d:'Duplica tu dinero (máx. +$20)',f:()=>{G.$+=Math.min(20,G.$)}},{n:'La Templanza',d:'Ganas el valor de venta de tus comodines (máx. $50)',f:()=>{G.$+=Math.min(50,G.j.reduce((a,j)=>a+(j.c>>1),0))}}];
+const cons=()=>`<h4>Consumibles ${G.cs.length}/2</h4><div class=row>${G.cs.map((t,i)=>`<div class=jk style="border-color:#d6457a"><b>🔮 ${t.n}</b><span>${t.d}</span><button class=b onclick=useT(${i})>Usar</button></div>`).join('')||'<small>Vacío</small>'}</div>`;
+function useT(i){const t=G.cs[i];let c=[];if(t.s){if(G.ph!='play')return toast('Úsalo durante una ronda');c=G.sel.map(k=>G.hand[k]);if(!c.length||c.length>t.s)return toast('Elige de 1 a '+t.s+' cartas')}t.f(c);G.cs.splice(i,1);if(t.s){G.sel=[];draw()}render()}
+function buyT(i){if(G.$<3||G.cs.length>=2)return;G.$-=3;G.cs.push(G.st[i]);G.st[i]=null;render()}
+start=function(i){if(!P.u[i])return;const D=DK[i];G={D,di:i,ante:1,$:4+(D.m||0),j:[],cs:[],lv:Array(9).fill(1),pc:Array(9).fill(0),bi:0,boss:pick(BO),deck:mk(D),so:'r',won:0,ph:'blinds',tags:[rnd(4),rnd(4)]};render()};
+nxt=function(){G.bi++;if(G.bi>2){G.bi=0;G.ante++;G.boss=pick(BO);G.tags=[rnd(4),rnd(4)]}G.ph='blinds';render()};
+function skip(){TG[G.tags[G.bi]].f();G.bi++;render()}
+function blindsUI(){const nm=['Ciega pequeña','Ciega grande',G.boss.n];
+return`<div class=top><div><b>Antes ${G.ante}/8</b><br><small>Baraja ${G.D.n}</small></div><div>💰 $${G.$}</div><div>Comodines ${G.j.length}/${5+(G.D.js||0)}</div><div><button class=r onclick="G=null;M='menu';render()">Abandonar</button></div></div><h3>Elige tu ciega</h3><div class=shop>${[0,1,2].map(b=>{const t=Math.floor(base(G.ante)*[1,1.5,2][b]*(b==2&&G.boss.x||1)),cur=b==G.bi,tg=TG[G.tags[b]];return`<div class=it style="${cur?'outline:3px solid var(--ac)':'opacity:.5'}"><b>${nm[b]}</b><span>Objetivo <b>${t}</b></span><span>${b==2?G.boss.d+' · $5':'Recompensa $'+[3,4][b]}</span>${cur?`<button onclick=begin()>Jugar</button>${b<2?`<button class=b onclick=skip()>Saltar → ${tg.i} ${tg.n}</button>`:''}`:b<G.bi?'<span>✔ Hecha</span>':''}</div>`}).join('')}</div><h4>Comodines</h4><div class=row>${G.j.map((j,i)=>jh(j,i,0)).join('')||'<small>Sin comodines</small>'}</div>${cons()}`}
+const oldR=render;
+render=function(){if(!G)return menuUI();if(G.ph=='blinds'){$e.innerHTML=blindsUI();return}oldR();if(G.ph=='play')$e.insertAdjacentHTML('beforeend',cons());if(G.ph=='shop')$e.insertAdjacentHTML('beforeend',`<h3>Tarots ($3)</h3><div class=shop>${(G.st||[]).map((t,i)=>t?`<div class=it><b>🔮 ${t.n}</b><span>${t.d}</span><button class=b ${G.$<3||G.cs.length>=2?'disabled':''} onclick=buyT(${i})>Comprar $3</button></div>`:'').join('')}</div>`+cons())};
+const oW=win;win=function(){const w=G.won;oW();G.st=[pick(TR),pick(TR)];if(!w&&G.won)onWin();render()};
+function onWin(){P.tw++;P.w[G.di]=(P.w[G.di]||0)+1;if(G.di==0)unlock(2);if(P.w[0]&&P.w[1])unlock(3);if(G.lv[5]>=15)unlock(4);if(G.di==4)unlock(5);save();push()}
+const oP=play;play=function(){const s=G.sc;oP();const d=G.sc-s;if(d>P.best){P.best=d;save()}if(d>=5e5)unlock(6)};
+async function push(){if(!DB)return;try{await DB.doc('players/'+UID).set({name:P.nick||'Jugador',wins:P.tw,best:P.best})}catch(e){}}
+function frRows(){const me=UID||'yo';let l=PL.filter(p=>p.id!=me&&(GL||P.fr.includes(p.id)));l.push({id:me,name:P.nick||'Tú',wins:P.tw,best:P.best});l.sort((a,b)=>(b.wins||0)-(a.wins||0));return`<table><tr><th>#</th><th>Jugador</th><th>Victorias</th><th>Mejor mano</th></tr>${l.map((p,i)=>`<tr${p.id==me?' style="color:var(--ac)"':''}><td>${i+1}</td><td>${esc(p.name||'?')}</td><td>${p.wins||0}</td><td>${p.best||0}</td></tr>`).join('')}</table>`}
+function addF(){const v=document.getElementById('fc').value.trim().toLowerCase(),p=v.length>=4&&PL.find(p=>p.id!=UID&&p.id.toLowerCase().startsWith(v));if(!p)return toast('No encontrado: tu amigo debe haber abierto el juego');if(!P.fr.includes(p.id))P.fr.push(p.id);save();toast('Amigo añadido: '+p.name);document.getElementById('tb').innerHTML=frRows()}
+function rst(){if(!RS){RS=1;return toast('Pulsa otra vez para confirmar')}RS=0;P={u:{0:1,1:1},w:{},tw:0,best:0,nick:'',cw:58,fr:[]};save();toast('Progreso borrado');render()}
+function menuUI(){const bk=`<button onclick="go('menu')">← Volver</button>`;let h;
+if(M=='decks')h=`<h2>Elige baraja</h2><div class=grid>${DK.map((d,i)=>P.u[i]?`<button class=dk onclick=start(${i})><b>Baraja ${d.n}</b><small>${d.d}</small><small>Victorias: ${P.w[i]||0}</small></button>`:`<div class="dk lock" style="padding:10px;border-radius:8px">🔒 <b>${d.n}</b><small>${RQ[i]}</small></div>`).join('')}</div>${bk}`;
+else if(M=='fr')h=`<h2>Amigos y ranking</h2>${DB?`<div class=msg>Tu código: <b>${esc(UID.slice(0,8))}</b><br><br><input id=fc placeholder="Código de tu amigo"> <button onclick=addF()>Añadir</button></div><div class=btns><button class=b onclick="GL=!GL;document.getElementById('tb').innerHTML=frRows()">Alternar global / amigos</button></div>`:'<div class=msg>El ranking online necesita abrir el juego en claude.ai con sesión iniciada y permisos de colaborador. Ahora solo se ve tu marcador.</div>'}<div id=tb>${frRows()}</div><br>${bk}`;
+else if(M=='set')h=`<h2>Ajustes</h2><div class=msg>Nombre:<br><input value="${esc(P.nick)}" maxlength=16 oninput="P.nick=this.value;save()"></div><div class=msg>Tamaño de cartas:<br><select onchange="P.cw=+this.value;save();document.documentElement.style.setProperty('--cw',P.cw+'px')">${[[50,'Pequeño'],[58,'Normal'],[72,'Grande']].map(([v,t])=>`<option value=${v} ${P.cw==v?'selected':''}>${t}</option>`).join('')}</select></div><div class=msg><button class=r onclick=rst()>Borrar progreso</button></div>${bk}`;
+else h=`<h1>♠ ♥ PÓKER ROGUELIKE ♦ ♣<small>Inspirado en Balatro</small></h1><div class=mb><button onclick="go('decks')">▶ Jugar</button><button class=b onclick="go('fr')">👥 Amigos</button><button class=b onclick="go('set')">⚙ Ajustes</button></div><p style="text-align:center">Partidas ganadas: <b>${P.tw}</b> · Mejor mano: <b>${P.best}</b></p>`;
+$e.innerHTML=h}
+(async()=>{try{if(typeof claude=='undefined')return;const u=await claude.use('user'),d=await claude.use('db');if(!u||!d)return;UID=String(await u.id());DB=d;push();d.collection('players').onSnapshot(s=>{PL=s.docs.map(x=>Object.assign({id:x.id},x.data()));const t=document.getElementById('tb');if(t)t.innerHTML=frRows()});if(!G&&M=='fr')render()}catch(e){}})();
+render();
+</script></body></html>
